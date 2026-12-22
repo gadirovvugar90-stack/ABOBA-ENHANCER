@@ -1,0 +1,14 @@
+ABOBA ENHANCER - UPDATE HOSTING
+
+The in-app updater is implemented, but requires an HTTPS update feed controlled by the app publisher.
+
+Do this once:
+- Choose a stable HTTPS static hosting folder.
+- Set the same URL in package.json -> build.publish[0].url.
+- Build the Windows installer on Windows with BUILD-INSTALLER-WINDOWS.bat.
+- Upload every file from release/ (especially latest.yml, the Setup .exe, and .blockmap files) to that URL.
+- In ABOBA Settings -> Updates, enter that folder URL and click Save server. Restart the app.
+
+For later updates: bump package.json version, rebuild, upload the new release/ files to the same folder. The user can then Check for updates in the app. No source ZIP download is required.
+
+A real HTTPS host and a configured URL are required. No hosting account or repository was supplied, so this project does not invent one.

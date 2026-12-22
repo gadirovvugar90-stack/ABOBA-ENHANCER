@@ -1,0 +1,145 @@
+const { app, BrowserWindow, ipcMain, dialog } = require("electron");
+const path = require("path");
+const fs = require("fs");
+const { spawn } = require("child_process");
+const { autoUpdater } = require("electron-updater");
+
+// Ship FFmpeg with the app so users do not need to install it separately.
+let bundledFfmpeg = null;
+let bundledFfprobe = null;
+try { bundledFfmpeg = require("ffmpeg-static"); } catch {}
+try { bundledFfprobe = require("ffprobe-static").path; } catch {}
+
+let win;
+let updateStatus = { state: "not-configured", message: "Add an update feed URL in Settings to enable in-app updates." };
+let updateFeedUrl = "";
+const updateConfigPath = () => path.join(app.getPath("userData"), "update-config.json");
+function readUpdateConfig() {
+  try { updateFeedUrl = JSON.parse(fs.readFileSync(updateConfigPath(), "utf8")).feedUrl || ""; } catch {}
+}
+function configureUpdater() {
+  if (!app.isPackaged) {
+    updateStatus = { state: "development", message: "Updates are available in the installed Windows build." };
+    return;
+  }
+  if (!updateFeedUrl) {
+    updateStatus = { state: "not-configured", message: "Add your update server URL in Settings." };
+    return;
+  }
+  try {
+    autoUpdater.setFeedURL({ provider: "generic", url: updateFeedUrl.replace(/\/?$/, "/") });
+    autoUpdater.autoDownload = false;
+    autoUpdater.on("checking-for-update", () => { updateStatus = { state: "checking", message: "Checking for updates…" }; sendUpdateStatus(); });
+    autoUpdater.on("update-available", info => { updateStatus = { state: "available", message: `Version ${info.version} is available.`, version: info.version }; sendUpdateStatus(); });
+    autoUpdater.on("update-not-available", info => { updateStatus = { state: "current", message: `You're up to date (v${info.version}).`, version: info.version }; sendUpdateStatus(); });
+    autoUpdater.on("download-progress", p => { updateStatus = { state: "downloading", message: `Downloading update… ${Math.round(p.percent)}%`, percent: p.percent }; sendUpdateStatus(); });
+    autoUpdater.on("update-downloaded", info => { updateStatus = { state: "downloaded", message: `Version ${info.version} is ready to install.`, version: info.version }; sendUpdateStatus(); });
+    autoUpdater.on("error", err => { updateStatus = { state: "error", message: err.message || "Update check failed." }; sendUpdateStatus(); });
+  } catch (e) { updateStatus = { state: "error", message: e.message }; }
+}
+function sendUpdateStatus() { if (win && !win.isDestroyed()) win.webContents.send("app:update-status", updateStatus); }
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1500, height: 940, minWidth: 1120, minHeight: 720,
+    backgroundColor: "#09090d", title: "ABOBA ENHANCER",
+    autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false }
+  });
+  if (process.env.NODE_ENV === "development") win.loadURL("http://localhost:5173");
+  else win.loadFile(path.join(__dirname, "../dist/index.html"));
+}
+app.whenReady().then(() => {
+  readUpdateConfig();
+  createWindow();
+  configureUpdater();
+});
+app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+
+ipcMain.handle("app:open-video", async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: [{ name: "Video", extensions: ["mp4","mov","mkv","avi","webm","m4v"] }] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle("app:save-video", async (_, suggested) => {
+  const r = await dialog.showSaveDialog(win, { defaultPath: suggested || "aboba-enhanced.mp4", filters: [{ name: "MP4 Video", extensions: ["mp4"] }] });
+  return r.canceled ? null : r.filePath;
+});
+ipcMain.handle("app:probe", async (_, file) => {
+  const ffprobe = process.env.FFPROBE_PATH || bundledFfprobe || "ffprobe";
+  return new Promise(resolve => {
+    const p = spawn(ffprobe, ["-v","error","-select_streams","v:0","-show_entries","stream=width,height,r_frame_rate,codec_name,duration","-of","json",file]);
+    let out = ""; let err = "";
+    p.stdout.on("data", d => out += d); p.stderr.on("data", d => err += d);
+    p.on("close", code => {
+      if (code !== 0) return resolve({ error: err || "ffprobe failed. Install FFmpeg and add it to PATH." });
+      try { resolve(JSON.parse(out).streams?.[0] || { error: "No video stream found." }); } catch { resolve({ error: "Could not read video metadata." }); }
+    });
+    p.on("error", () => resolve({ error: "FFprobe was not found. Install FFmpeg and add ffprobe to PATH." }));
+  });
+});
+ipcMain.handle("app:enhance", async (event, opts) => {
+  const ffmpeg = process.env.FFMPEG_PATH || bundledFfmpeg || "ffmpeg";
+  const {
+    input, output, scale = 2, denoise = 0, sharpen = 0, brightness = 0,
+    contrast = 1, saturation = 1, deblock = 0, deband = 0, detail = sharpen,
+    gamma = 1, grain = 0, chroma = 0, quality = 18, fps = "source"
+  } = opts;
+  const filters = [];
+  // FFmpeg filters below are real, local image-processing operations (not neural AI inference).
+  if (deblock > 0) {
+    const strength = (deblock / 100);
+    filters.push(`deblock=filter=strong:block=8:alpha=${(0.01 + strength * 0.08).toFixed(3)}:beta=${(0.01 + strength * 0.06).toFixed(3)}`);
+  }
+  if (denoise > 0 || chroma > 0) {
+    const luma = (denoise / 20).toFixed(2);
+    const chromaStrength = (chroma / 20).toFixed(2);
+    filters.push(`hqdn3d=${luma}:${chromaStrength}:${(denoise / 10).toFixed(2)}:${(chroma / 10).toFixed(2)}`);
+  }
+  if (deband > 0) {
+    const threshold = (0.002 + (deband / 100) * 0.045).toFixed(3);
+    filters.push(`deband=1thr=${threshold}:2thr=${threshold}:3thr=${threshold}:range=16:blur=1`);
+  }
+  const sharpenAmount = Math.max(Number(sharpen) || 0, Number(detail) || 0);
+  if (sharpenAmount > 0) filters.push(`unsharp=5:5:${(sharpenAmount / 30).toFixed(2)}:5:5:0`);
+  filters.push(`eq=brightness=${Number(brightness).toFixed(3)}:contrast=${Number(contrast).toFixed(2)}:saturation=${Number(saturation).toFixed(2)}:gamma=${Number(gamma).toFixed(2)}`);
+  if (grain > 0) filters.push(`noise=alls=${Math.round(grain * 0.55)}:allf=t+u`);
+  filters.push(`scale=iw*${Math.max(1, Math.min(4, Number(scale) || 1))}:ih*${Math.max(1, Math.min(4, Number(scale) || 1))}:flags=lanczos`);
+  if (["30", "60"].includes(String(fps))) filters.push(`fps=${Number(fps)}`);
+  const crf = Math.max(12, Math.min(30, Number(quality) || 18));
+  const args = ["-y","-i",input,"-vf",filters.join(","),"-c:v","libx264","-preset","medium","-crf",String(crf),"-c:a","copy","-movflags","+faststart",output];
+  return new Promise(resolve => {
+    const p = spawn(ffmpeg, args);
+    let stderr = "";
+    p.stderr.on("data", d => {
+      stderr += d.toString();
+      const m = stderr.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g);
+      if (m?.length) event.sender.send("app:progress", { message: m[m.length - 1] });
+    });
+    p.on("close", code => resolve(code === 0 ? { ok: true, output } : { error: stderr.slice(-1600) || "FFmpeg enhancement failed." }));
+    p.on("error", () => resolve({ error: "FFmpeg was not found. Install FFmpeg and add it to PATH." }));
+  });
+});
+
+
+ipcMain.handle("app:update-status", () => ({ ...updateStatus, feedUrl: updateFeedUrl }));
+ipcMain.handle("app:set-update-feed", async (_, feedUrl) => {
+  const clean = String(feedUrl || "").trim();
+  if (clean && !/^https?:\/\//i.test(clean)) return { ok: false, error: "Enter a valid https:// update URL." };
+  updateFeedUrl = clean;
+  fs.mkdirSync(path.dirname(updateConfigPath()), { recursive: true });
+  fs.writeFileSync(updateConfigPath(), JSON.stringify({ feedUrl: clean }, null, 2));
+  updateStatus = { state: clean ? "configured" : "not-configured", message: clean ? "Update server saved. Restart the app to activate it." : "Automatic updates are disabled." };
+  sendUpdateStatus();
+  return { ok: true, status: updateStatus };
+});
+ipcMain.handle("app:check-updates", async () => {
+  if (!app.isPackaged) return { ok: false, error: "Build and install the Windows app first to test updates." };
+  if (!updateFeedUrl) return { ok: false, error: "Set your update server URL in Settings first." };
+  try { await autoUpdater.checkForUpdates(); return { ok: true }; }
+  catch (e) { updateStatus = { state: "error", message: e.message }; sendUpdateStatus(); return { ok: false, error: e.message }; }
+});
+ipcMain.handle("app:download-update", async () => {
+  try { await autoUpdater.downloadUpdate(); return { ok: true }; }
+  catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle("app:install-update", () => { autoUpdater.quitAndInstall(); return { ok: true }; });
