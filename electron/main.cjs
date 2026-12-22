@@ -6,10 +6,21 @@ const { spawn } = require("child_process");
 const { autoUpdater } = require("electron-updater");
 
 // Ship FFmpeg with the app so users do not need to install it separately.
+function resolveBundledBinary(value) {
+  if (!value) return null;
+  let p = typeof value === "string" ? value : (value.path || null);
+  if (!p) return null;
+  // When packaged with asar, native binaries are unpacked to app.asar.unpacked
+  if (p.includes("app.asar") && !p.includes("app.asar.unpacked")) {
+    const unpacked = p.replace("app.asar", "app.asar.unpacked");
+    if (fs.existsSync(unpacked)) p = unpacked;
+  }
+  return fs.existsSync(p) ? p : null;
+}
 let bundledFfmpeg = null;
 let bundledFfprobe = null;
-try { bundledFfmpeg = require("ffmpeg-static"); } catch {}
-try { bundledFfprobe = require("ffprobe-static").path; } catch {}
+try { bundledFfmpeg = resolveBundledBinary(require("ffmpeg-static")); } catch {}
+try { bundledFfprobe = resolveBundledBinary(require("ffprobe-static")); } catch {}
 
 const DEFAULT_FEED = "https://github.com/gadirovvugar90-stack/ABOBA-ENHANCER/releases/latest/download/";
 let win;

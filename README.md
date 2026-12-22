@@ -49,3 +49,8 @@ Run `INSTALL-ABOBA-ONE-CLICK.vbs` (or the BAT version). It downloads the latest 
 
 ### Output scale (v0.3.9)
 The Output scale control includes **Original**, which keeps the input video dimensions (1×) without upscaling, plus 2×, 3×, and 4× Lanczos output options. Enhancement filters and export encoding still apply when Original is selected.
+
+
+## Desktop shortcuts (v0.4.1)
+
+The Windows installer is configured to always create an `ABOBA ENHANCER` desktop shortcut and a Start Menu shortcut. The one-click installer also creates and verifies both shortcuts after installation, including when the Windows Desktop folder is redirected.

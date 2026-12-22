@@ -1,7 +1,3 @@
-ABOBA ENHANCER 0.3.8 - Desktop shortcut
+ABOBA ENHANCER 0.4.3 - Reliable desktop shortcut creation
 
-Run INSTALL-ABOBA-ONE-CLICK.vbs or INSTALL-ABOBA-ONE-CLICK.bat once to install the latest published Windows release. The installer creates:
-- Desktop: ABOBA ENHANCER.lnk
-- Start Menu: ABOBA ENHANCER > ABOBA ENHANCER
-
-After installation, double-click the ABOBA ENHANCER desktop icon to open the app. The installer also launches the app after setup.
+The NSIS installer is configured to create Desktop and Start Menu shortcuts. The graphical downloader additionally creates both shortcuts after setup completes, resolving the installed executable from the Windows uninstall registry and common per-user install paths. It uses the Windows Desktop known folder (including redirected Desktop folders), verifies the executable exists, and launches the app.
