@@ -150,6 +150,11 @@ ipcMain.handle("app:open-video", async () => {
   const r = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: [{ name: "Video", extensions: ["mp4","mov","mkv","avi","webm","m4v"] }] });
   return r.canceled ? null : r.filePaths[0];
 });
+ipcMain.handle("app:temp-preview", async () => {
+  const dir = path.join(app.getPath("userData"), "previews");
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, "preview_" + Date.now() + ".mp4");
+});
 ipcMain.handle("app:save-video", async (_, suggested) => {
   const r = await dialog.showSaveDialog(win, { defaultPath: suggested || "aboba-enhanced.mp4", filters: [{ name: "MP4 Video", extensions: ["mp4"] }] });
   return r.canceled ? null : r.filePath;
@@ -174,7 +179,8 @@ ipcMain.handle("app:enhance", async (event, opts) => {
     contrast = 1, saturation = 1, deblock = 0, deband = 0, detail = sharpen,
     gamma = 1, grain = 0, chroma = 0, quality = 18, fps = "source",
     fixCompression = deblock, improveDetail = detail, reduceNoise = denoise,
-    dehalo = 0, antiAliasDeblur = deblur
+    dehalo = 0, antiAliasDeblur = deblur,
+    previewSeconds = 0, seekSeconds = 0
   } = opts;
   const filters = [];
   // Real local FFmpeg filters (classical processing, not proprietary Topaz neural weights).
@@ -240,7 +246,13 @@ ipcMain.handle("app:enhance", async (event, opts) => {
 
   const crf = Math.max(12, Math.min(30, Number(quality) || 18));
   const vf = filters.join(",");
-  const args = ["-y","-i",input,"-vf",vf,"-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","medium","-crf",String(crf),"-c:a","copy","-movflags","+faststart",output];
+  const args = ["-y"];
+  const ss = Math.max(0, Number(seekSeconds) || 0);
+  const t = Math.max(0, Number(previewSeconds) || 0);
+  if (ss > 0) args.push("-ss", String(ss));
+  args.push("-i", input);
+  if (t > 0) args.push("-t", String(t));
+  args.push("-vf",vf,"-map","0:v:0","-map","0:a?","-c:v","libx264","-preset", t > 0 ? "veryfast" : "medium","-crf",String(crf),"-c:a","copy","-movflags","+faststart",output);
   isProcessing = true;
   return new Promise(resolve => {
     const p = spawn(ffmpeg, args);
@@ -257,7 +269,7 @@ ipcMain.handle("app:enhance", async (event, opts) => {
       else {
         // Fallback: if some filter unavailable in ffmpeg build, retry with safe filter set.
         const safe = ["scale=iw*"+outScale+":ih*"+outScale+":flags=lanczos","hqdn3d=1.5:1.0:4:3","unsharp=lx=5:ly=5:la=0.8:cx=3:cy=3:ca=0.2","eq=contrast=1.03:saturation=1.02"].join(",");
-        const args2 = ["-y","-i",input,"-vf",safe,"-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","medium","-crf",String(crf),"-c:a","copy","-movflags","+faststart",output];
+        const args2 = ["-y"]; if(ss>0) args2.push("-ss",String(ss)); args2.push("-i",input); if(t>0) args2.push("-t",String(t)); args2.push("-vf",safe,"-map","0:v:0","-map","0:a?","-c:v","libx264","-preset",t>0?"veryfast":"medium","-crf",String(crf),"-c:a","copy","-movflags","+faststart",output);
         const p2 = spawn(ffmpeg, args2);
         let err2 = "";
         p2.stderr.on("data", d=>{ err2 += d.toString(); const m = err2.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g); if(m?.length) event.sender.send("app:progress",{message:"Processing "+m[m.length-1]}); });

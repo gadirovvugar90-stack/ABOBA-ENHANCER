@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("aboba", {
   openVideo: () => ipcRenderer.invoke("app:open-video"),
   saveVideo: name => ipcRenderer.invoke("app:save-video", name),
+  tempPreview: () => ipcRenderer.invoke("app:temp-preview"),
   probe: file => ipcRenderer.invoke("app:probe", file),
   enhance: opts => ipcRenderer.invoke("app:enhance", opts),
   onProgress: callback => {
