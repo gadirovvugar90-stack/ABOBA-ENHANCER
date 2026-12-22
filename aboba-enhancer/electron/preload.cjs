@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("aboba", {
   },
   updateStatus: () => ipcRenderer.invoke("app:update-status"),
   setUpdateFeed: url => ipcRenderer.invoke("app:set-update-feed", url),
+  setAutoUpdate: enabled => ipcRenderer.invoke("app:set-auto-update", enabled),
+  uninstallApp: () => ipcRenderer.invoke("app:uninstall"),
   checkUpdates: () => ipcRenderer.invoke("app:check-updates"),
   downloadUpdate: () => ipcRenderer.invoke("app:download-update"),
   installUpdate: () => ipcRenderer.invoke("app:install-update"),

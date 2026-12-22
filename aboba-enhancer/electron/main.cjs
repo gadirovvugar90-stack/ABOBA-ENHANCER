@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const os = require("os");
 const { spawn } = require("child_process");
 const { autoUpdater } = require("electron-updater");
 
@@ -10,34 +11,101 @@ let bundledFfprobe = null;
 try { bundledFfmpeg = require("ffmpeg-static"); } catch {}
 try { bundledFfprobe = require("ffprobe-static").path; } catch {}
 
+const DEFAULT_FEED = "https://github.com/gadirovvugar90-stack/ABOBA-ENHANCER/releases/latest/download/";
 let win;
-let updateStatus = { state: "not-configured", message: "Add an update feed URL in Settings to enable in-app updates." };
-let updateFeedUrl = "";
+let isProcessing = false;
+let updateFeedUrl = DEFAULT_FEED;
+let autoUpdateEnabled = true;
+let updateStatus = { state: "not-configured", message: "Add an update feed URL to enable automatic updates." };
+let autoCheckTimer = null;
+
 const updateConfigPath = () => path.join(app.getPath("userData"), "update-config.json");
 function readUpdateConfig() {
-  try { updateFeedUrl = JSON.parse(fs.readFileSync(updateConfigPath(), "utf8")).feedUrl || ""; } catch {}
+  try {
+    const cfg = JSON.parse(fs.readFileSync(updateConfigPath(), "utf8"));
+    updateFeedUrl = typeof cfg.feedUrl === "string" ? cfg.feedUrl : DEFAULT_FEED;
+    autoUpdateEnabled = cfg.autoUpdate !== false;
+  } catch {
+    updateFeedUrl = DEFAULT_FEED;
+    autoUpdateEnabled = true;
+  }
+}
+function writeUpdateConfig() {
+  try {
+    fs.mkdirSync(path.dirname(updateConfigPath()), { recursive: true });
+    fs.writeFileSync(updateConfigPath(), JSON.stringify({
+      feedUrl: updateFeedUrl,
+      autoUpdate: autoUpdateEnabled,
+    }, null, 2));
+  } catch (e) {
+    console.error("Could not save update config:", e);
+  }
+}
+function sendUpdateStatus() {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("app:update-status", { ...updateStatus, feedUrl: updateFeedUrl, autoUpdate: autoUpdateEnabled });
+  }
 }
 function configureUpdater() {
   if (!app.isPackaged) {
-    updateStatus = { state: "development", message: "Updates are available in the installed Windows build." };
+    updateStatus = { state: "development", message: "Automatic updates run in the installed Windows build." };
     return;
   }
   if (!updateFeedUrl) {
-    updateStatus = { state: "not-configured", message: "Add your update server URL in Settings." };
+    updateStatus = { state: "not-configured", message: "Set your update server URL in Settings → Updates." };
     return;
   }
   try {
     autoUpdater.setFeedURL({ provider: "generic", url: updateFeedUrl.replace(/\/?$/, "/") });
-    autoUpdater.autoDownload = false;
-    autoUpdater.on("checking-for-update", () => { updateStatus = { state: "checking", message: "Checking for updates…" }; sendUpdateStatus(); });
-    autoUpdater.on("update-available", info => { updateStatus = { state: "available", message: `Version ${info.version} is available.`, version: info.version }; sendUpdateStatus(); });
-    autoUpdater.on("update-not-available", info => { updateStatus = { state: "current", message: `You're up to date (v${info.version}).`, version: info.version }; sendUpdateStatus(); });
-    autoUpdater.on("download-progress", p => { updateStatus = { state: "downloading", message: `Downloading update… ${Math.round(p.percent)}%`, percent: p.percent }; sendUpdateStatus(); });
-    autoUpdater.on("update-downloaded", info => { updateStatus = { state: "downloaded", message: `Version ${info.version} is ready to install.`, version: info.version }; sendUpdateStatus(); });
-    autoUpdater.on("error", err => { updateStatus = { state: "error", message: err.message || "Update check failed." }; sendUpdateStatus(); });
-  } catch (e) { updateStatus = { state: "error", message: e.message }; }
+    autoUpdater.autoDownload = autoUpdateEnabled;
+    autoUpdater.autoInstallOnAppQuit = autoUpdateEnabled;
+    autoUpdater.on("checking-for-update", () => {
+      updateStatus = { ...updateStatus, state: "checking", message: "Checking for updates…" };
+      sendUpdateStatus();
+    });
+    autoUpdater.on("update-available", info => {
+      updateStatus = {
+        ...updateStatus,
+        state: "available",
+        message: autoUpdateEnabled
+          ? `Version ${info.version} found — downloading automatically…`
+          : `Version ${info.version} is available.`,
+        version: info.version,
+      };
+      sendUpdateStatus();
+    });
+    autoUpdater.on("update-not-available", info => {
+      updateStatus = { ...updateStatus, state: "current", message: `You're up to date (v${info.version}).`, version: info.version };
+      sendUpdateStatus();
+    });
+    autoUpdater.on("download-progress", p => {
+      updateStatus = { ...updateStatus, state: "downloading", message: `Downloading update… ${Math.round(p.percent)}%`, percent: p.percent };
+      sendUpdateStatus();
+    });
+    autoUpdater.on("update-downloaded", info => {
+      updateStatus = { ...updateStatus, state: "downloaded", message: `Version ${info.version} downloaded.`, version: info.version };
+      sendUpdateStatus();
+      if (autoUpdateEnabled && !isProcessing) {
+        updateStatus = { ...updateStatus, state: "downloaded", message: `Version ${info.version} is ready — restarting to install…` };
+        sendUpdateStatus();
+        setTimeout(() => autoUpdater.quitAndInstall(false, true), 3000);
+      }
+    });
+    autoUpdater.on("error", err => {
+      updateStatus = { ...updateStatus, state: "error", message: err.message || "Update check failed." };
+      sendUpdateStatus();
+    });
+    if (autoUpdateEnabled) {
+      setTimeout(() => { autoUpdater.checkForUpdates().catch(() => {}); }, 3000);
+      if (autoCheckTimer) clearInterval(autoCheckTimer);
+      autoCheckTimer = setInterval(() => { autoUpdater.checkForUpdates().catch(() => {}); }, 30 * 60 * 1000);
+    }
+  } catch (e) {
+    updateStatus = { ...updateStatus, state: "error", message: e.message };
+    sendUpdateStatus();
+  }
 }
-function sendUpdateStatus() { if (win && !win.isDestroyed()) win.webContents.send("app:update-status", updateStatus); }
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1500, height: 940, minWidth: 1120, minHeight: 720,
@@ -107,6 +175,7 @@ ipcMain.handle("app:enhance", async (event, opts) => {
   if (["30", "60"].includes(String(fps))) filters.push(`fps=${Number(fps)}`);
   const crf = Math.max(12, Math.min(30, Number(quality) || 18));
   const args = ["-y","-i",input,"-vf",filters.join(","),"-c:v","libx264","-preset","medium","-crf",String(crf),"-c:a","copy","-movflags","+faststart",output];
+  isProcessing = true;
   return new Promise(resolve => {
     const p = spawn(ffmpeg, args);
     let stderr = "";
@@ -115,31 +184,91 @@ ipcMain.handle("app:enhance", async (event, opts) => {
       const m = stderr.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g);
       if (m?.length) event.sender.send("app:progress", { message: m[m.length - 1] });
     });
-    p.on("close", code => resolve(code === 0 ? { ok: true, output } : { error: stderr.slice(-1600) || "FFmpeg enhancement failed." }));
-    p.on("error", () => resolve({ error: "FFmpeg was not found. Install FFmpeg and add it to PATH." }));
+    p.on("close", code => {
+      isProcessing = false;
+      resolve(code === 0 ? { ok: true, output } : { error: stderr.slice(-1600) || "FFmpeg enhancement failed." });
+    });
+    p.on("error", () => { isProcessing = false; resolve({ error: "FFmpeg was not found. Install FFmpeg and add ffmpeg to PATH." }); });
   });
 });
 
-
-ipcMain.handle("app:update-status", () => ({ ...updateStatus, feedUrl: updateFeedUrl }));
+ipcMain.handle("app:update-status", () => ({ ...updateStatus, feedUrl: updateFeedUrl, autoUpdate: autoUpdateEnabled }));
 ipcMain.handle("app:set-update-feed", async (_, feedUrl) => {
   const clean = String(feedUrl || "").trim();
   if (clean && !/^https?:\/\//i.test(clean)) return { ok: false, error: "Enter a valid https:// update URL." };
   updateFeedUrl = clean;
-  fs.mkdirSync(path.dirname(updateConfigPath()), { recursive: true });
-  fs.writeFileSync(updateConfigPath(), JSON.stringify({ feedUrl: clean }, null, 2));
-  updateStatus = { state: clean ? "configured" : "not-configured", message: clean ? "Update server saved. Restart the app to activate it." : "Automatic updates are disabled." };
+  writeUpdateConfig();
+  updateStatus = clean
+    ? { ...updateStatus, state: "configured", message: "Update server saved. Automatic updates are active." }
+    : { ...updateStatus, state: "not-configured", message: "Automatic updates are disabled." };
   sendUpdateStatus();
-  return { ok: true, status: updateStatus };
+  if (app.isPackaged && clean) configureUpdater();
+  return { ok: true, status: { ...updateStatus, feedUrl: updateFeedUrl, autoUpdate: autoUpdateEnabled } };
+});
+ipcMain.handle("app:set-auto-update", async (_, enabled) => {
+  autoUpdateEnabled = Boolean(enabled);
+  writeUpdateConfig();
+  if (app.isPackaged) {
+    autoUpdater.autoDownload = autoUpdateEnabled;
+    autoUpdater.autoInstallOnAppQuit = autoUpdateEnabled;
+    if (autoUpdateEnabled) {
+      configureUpdater();
+      autoUpdater.checkForUpdates().catch(() => {});
+    }
+  }
+  updateStatus = { ...updateStatus, message: autoUpdateEnabled
+    ? "Automatic updates ON — checks on startup and every 30 minutes, installs on restart."
+    : "Automatic updates OFF — use 'Check for updates' manually." };
+  sendUpdateStatus();
+  return { ok: true, autoUpdate: autoUpdateEnabled };
 });
 ipcMain.handle("app:check-updates", async () => {
   if (!app.isPackaged) return { ok: false, error: "Build and install the Windows app first to test updates." };
   if (!updateFeedUrl) return { ok: false, error: "Set your update server URL in Settings first." };
   try { await autoUpdater.checkForUpdates(); return { ok: true }; }
-  catch (e) { updateStatus = { state: "error", message: e.message }; sendUpdateStatus(); return { ok: false, error: e.message }; }
+  catch (e) { updateStatus = { ...updateStatus, state: "error", message: e.message }; sendUpdateStatus(); return { ok: false, error: e.message }; }
 });
 ipcMain.handle("app:download-update", async () => {
   try { await autoUpdater.downloadUpdate(); return { ok: true }; }
   catch (e) { return { ok: false, error: e.message }; }
 });
 ipcMain.handle("app:install-update", () => { autoUpdater.quitAndInstall(); return { ok: true }; });
+
+// Delete / uninstall app + its data and shortcuts
+ipcMain.handle("app:uninstall", async () => {
+  const { response } = await dialog.showMessageBox(win, {
+    type: "warning",
+    buttons: ["Cancel", "Delete ABOBA ENHANCER"],
+    defaultId: 0,
+    cancelId: 0,
+    title: "Delete ABOBA ENHANCER",
+    message: "Delete the application, its data, and desktop shortcuts?",
+    detail: "This removes the app folder, saved update settings, and shortcuts. Files you exported with the app are not touched unless they are inside the app folder.",
+  });
+  if (response !== 1) return { ok: false, canceled: true };
+
+  const exePath = app.getPath("exe");
+  const appDir = app.isPackaged
+    ? (exePath.toLowerCase().includes("\\electron\\") ? path.dirname(path.dirname(path.dirname(exePath))) : path.dirname(exePath))
+    : app.getAppPath();
+  const userData = app.getPath("userData");
+  const desktop = app.getPath("desktop");
+  const startMenu = path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs");
+  const script = path.join(os.tmpdir(), "aboba_delete_app.bat");
+  const q = s => `"${String(s).replace(/"/g, '""')}"`;
+  const lines = [
+    "@echo off",
+    "timeout /t 2 /nobreak >nul",
+    `taskkill /F /IM "${path.basename(exePath)}" >nul 2>&1`,
+    `if exist ${q(appDir)} rmdir /S /Q ${q(appDir)}`,
+    `if exist ${q(userData)} rmdir /S /Q ${q(userData)}`,
+    `del /F /Q ${q(path.join(desktop, "ABOBA ENHANCER.lnk"))} >nul 2>&1`,
+    `del /F /Q ${q(path.join(desktop, "ABOBA-ENHANCER.lnk"))} >nul 2>&1`,
+    `del /F /Q ${q(path.join(startMenu, "ABOBA ENHANCER.lnk"))} >nul 2>&1`,
+    `del /F /Q ${q(script)} >nul 2>&1`,
+  ];
+  fs.writeFileSync(script, lines.join("\r\n") + "\r\n", "utf8");
+  spawn("cmd.exe", ["/c", script], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  app.quit();
+  return { ok: true };
+});

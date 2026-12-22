@@ -1,16 +1,23 @@
-# ABOBA ENHANCER 0.3.0
+# ABOBA ENHANCER 0.3.1
 
-## In-app updater
-This build includes an Electron auto-updater. It can install signed/published app releases from a generic HTTPS update feed. Users do not need to download a new source ZIP for each release.
+## Automatic in-app updater
+- **Auto-update is ON by default** in Settings → Updates.
+- On startup (and every 30 minutes) the installed Windows app checks the configured HTTPS feed, downloads new releases automatically, and restarts to install when idle.
+- You can turn auto-update OFF in Settings → Updates and use **Check for updates** manually.
+- The default feed points to this repository's GitHub Releases:
+  `https://github.com/gadirovvugar90-stack/ABOBA-ENHANCER/releases/latest/download/`
 
-### Important publisher setup (one time)
-1. Create a stable HTTPS folder or static hosting location for Windows releases.
-2. Keep the `publish` URL in `package.json` synchronized with that folder.
-3. Build a Windows release with `npm run dist` on Windows. The `release` folder contains the setup EXE, `latest.yml`, and blockmap files. Upload all generated files to the configured update folder.
-4. Install the app. In Settings → Updates, enter the same HTTPS folder URL (ending in `/`) and save it. Restart the app once.
-5. For each new release, increment `version` in `package.json`, build again, and upload the new release artifacts to the same folder. Users can then click **Check for updates** inside ABOBA, download, and restart to install.
+### Publisher setup (one time)
+1. Run `BUILD-INSTALLER-WINDOWS.bat` on Windows to produce `release/` with the Setup EXE, `latest.yml`, and `.blockmap` files.
+2. Upload every file from `release/` to a GitHub Release on this repository.
+3. Installed users will pick up the new version automatically on startup or within 30 minutes.
 
-The update host is not configured by default: no developer-owned server or GitHub repository was provided. The update UI is ready, but remote updates cannot work until the publisher hosts release files and configures the URL.
+No developer-owned server is required beyond GitHub Releases.
+
+## Delete / uninstall
+- **In-app:** Settings → Updates → **Delete app** (asks for confirmation, then removes the app, its data, and shortcuts).
+- **Standalone:** double-click `DELETE_ABOBA_ENHANCER.bat` in the app folder and type `DELETE`.
+- Exported videos outside the app folder are not deleted.
 
 ## Build on Windows
 - Install Node.js 20+

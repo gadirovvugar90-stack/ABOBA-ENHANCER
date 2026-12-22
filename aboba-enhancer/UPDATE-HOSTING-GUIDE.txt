@@ -1,14 +1,17 @@
-ABOBA ENHANCER - UPDATE HOSTING
+ABOBA ENHANCER - AUTOMATIC UPDATE HOSTING
 
-The in-app updater is implemented, but requires an HTTPS update feed controlled by the app publisher.
+Auto-update is enabled by default in Settings -> Updates.
+Default feed: https://github.com/gadirovvugar90-stack/ABOBA-ENHANCER/releases/latest/download/
 
 Do this once:
-- Choose a stable HTTPS static hosting folder.
-- Set the same URL in package.json -> build.publish[0].url.
-- Build the Windows installer on Windows with BUILD-INSTALLER-WINDOWS.bat.
-- Upload every file from release/ (especially latest.yml, the Setup .exe, and .blockmap files) to that URL.
-- In ABOBA Settings -> Updates, enter that folder URL and click Save server. Restart the app.
+- Build the Windows installer with BUILD-INSTALLER-WINDOWS.bat (release/ contains Setup EXE, latest.yml, .blockmap).
+- Upload ALL files from release/ to a GitHub Release on this repository.
+- Installed users check automatically on startup and every 30 minutes, download, and restart to install when idle.
 
-For later updates: bump package.json version, rebuild, upload the new release/ files to the same folder. The user can then Check for updates in the app. No source ZIP download is required.
+Manual control:
+- Settings -> Updates -> Auto-update ON/OFF
+- Settings -> Updates -> Check for updates / Save server URL
 
-A real HTTPS host and a configured URL are required. No hosting account or repository was supplied, so this project does not invent one.
+Delete / uninstall:
+- Settings -> Updates -> Delete app (with confirmation)
+- Or run DELETE_ABOBA_ENHANCER.bat and type DELETE

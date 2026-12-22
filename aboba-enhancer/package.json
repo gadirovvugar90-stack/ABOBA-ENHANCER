@@ -1,6 +1,6 @@
 {
   "name": "aboba-enhancer",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "ABOBA ENHANCER - desktop video enhancement studio",
   "main": "electron/main.cjs",
@@ -27,7 +27,7 @@
     "wait-on": "^8.0.1"
   },
   "build": {
-    "publish": [{ "provider": "generic", "url": "https://YOUR-UPDATE-HOST.example/aboba/" }],
+    "publish": [{ "provider": "generic", "url": "https://github.com/gadirovvugar90-stack/ABOBA-ENHANCER/releases/latest/download/" }],
     "appId": "com.aboba.enhancer",
     "productName": "ABOBA ENHANCER",
     "artifactName": "ABOBA-ENHANCER-Setup-${version}.${ext}",
