@@ -177,50 +177,70 @@ ipcMain.handle("app:enhance", async (event, opts) => {
     dehalo = 0, antiAliasDeblur = deblur
   } = opts;
   const filters = [];
-  // These are real local FFmpeg filters. They are classical image processing, not neural AI inference.
+  // Real local FFmpeg filters (classical processing, not proprietary Topaz neural weights).
   const compressionStrength = Math.max(0, Math.min(100, Number(fixCompression) || 0));
   if (compressionStrength > 0) {
-    const strength = compressionStrength / 100;
-    filters.push(`deblock=filter=strong:block=8:alpha=${(0.015 + strength * 0.075).toFixed(3)}:beta=${(0.015 + strength * 0.055).toFixed(3)}`);
+    const weak = (compressionStrength / 100 * 0.5).toFixed(2);
+    const strong = (compressionStrength / 100 * 0.35).toFixed(2);
+    filters.push(`deblock=filter=weak:block=8:alpha=${weak}:beta=${strong}`);
   }
   const noiseStrength = Math.max(0, Math.min(100, Number(reduceNoise) || 0));
-  if (noiseStrength > 0 || chroma > 0) {
-    const luma = (noiseStrength / 28).toFixed(2);
-    const chromaStrength = (Math.max(0, Number(chroma) || 0) / 20).toFixed(2);
-    filters.push(`hqdn3d=${luma}:${chromaStrength}:${(noiseStrength / 14).toFixed(2)}:${(Math.max(0, Number(chroma) || 0) / 10).toFixed(2)}`);
+  const chromaNoise = Math.max(0, Math.min(100, Number(chroma) || 0));
+  if (noiseStrength > 0 || chromaNoise > 0) {
+    const luma = (0.3 + noiseStrength / 20).toFixed(2);
+    const chromaStrength = (chromaNoise / 12).toFixed(2);
+    const lumaTmp = (noiseStrength / 10).toFixed(2);
+    const chromaTmp = (chromaNoise / 8).toFixed(2);
+    filters.push(`hqdn3d=${luma}:${chromaStrength}:${lumaTmp}:${chromaTmp}`);
   }
-  // FFmpeg has no built-in dedicated dehalo filter. Smartblur is used conservatively
-  // as an edge-aware halo softener; it is not represented as neural dehalo inference.
+
+  // Upscale first (when requested) so sharpening/detail is applied at output resolution.
+  const outScale = Math.max(1, Math.min(4, Number(scale) || 1));
+  if (outScale !== 1) {
+    filters.push(`scale=iw*${outScale}:ih*${outScale}:flags=lanczos`);
+  }
+
+  // Dehalo / edge cleanup (conservative).
   const haloStrength = Math.max(0, Math.min(100, Number(dehalo) || 0));
   if (haloStrength > 0) {
-    const radius = (0.25 + haloStrength / 65).toFixed(2);
-    const strength = (haloStrength / 150).toFixed(2);
-    filters.push(`smartblur=lr=${radius}:ls=${strength}:lt=8:cr=-0.9:cs=-2`);
+    filters.push(`unsharp=lx=3:ly=3:la=${(-haloStrength/400).toFixed(3)}`);
   }
-  if (deband > 0) {
-    const threshold = (0.002 + (deband / 100) * 0.045).toFixed(3);
-    filters.push(`deband=1thr=${threshold}:2thr=${threshold}:3thr=${threshold}:range=16:blur=1`);
-  }
+
+  // Color/tone.
+  filters.push(`eq=brightness=${Number(brightness).toFixed(3)}:contrast=${Number(contrast).toFixed(3)}:saturation=${Number(saturation).toFixed(3)}:gamma=${Number(gamma).toFixed(3)}`);
+
+  // Detail recovery / sharpening (visible improvement).
   const detailAmount = Math.max(0, Math.min(100, Number(improveDetail) || 0));
   const sharpenAmount = Math.max(0, Math.min(100, Number(sharpen) || 0));
-  if (detailAmount > 0 || sharpenAmount > 0) {
-    const amount = Math.min(2.5, detailAmount / 100 * 0.9 + sharpenAmount / 100 * 1.1);
-    filters.push(`unsharp=5:5:${amount.toFixed(2)}:5:5:0`);
+  const totalSharpen = Math.min(2.5, (detailAmount / 100) * 1.0 + (sharpenAmount / 100) * 1.4);
+  if (totalSharpen > 0.01) {
+    filters.push(`unsharp=lx=5:ly=5:la=${totalSharpen.toFixed(3)}:cx=3:cy=3:ca=${(totalSharpen*0.15).toFixed(3)}`);
   }
+  // Contrast Adaptive Sharpening for crispness (works well after upscale)
+  const casStrength = Math.min(1, (detailAmount / 100) * 0.35 + (sharpenAmount / 100) * 0.55 + (outScale > 1 ? 0.15 : 0.05));
+  if (casStrength > 0.02) {
+    filters.push(`cas=${casStrength.toFixed(3)}`);
+  }
+
   const signedDeblur = Math.max(-100, Math.min(100, Number(antiAliasDeblur) || 0));
   if (signedDeblur < 0) {
-    const radius = (0.35 + Math.abs(signedDeblur) / 100 * 1.1).toFixed(2);
-    const strength = (Math.abs(signedDeblur) / 100 * 0.45).toFixed(2);
-    filters.push(`smartblur=lr=${radius}:ls=${strength}:lt=10:cr=-0.9:cs=-2`);
+    const sigma = (0.5 + Math.abs(signedDeblur) / 100 * 1.5).toFixed(2);
+    filters.push(`gblur=sigma=${sigma}`);
   } else if (signedDeblur > 0) {
-    filters.push(`unsharp=5:5:${(signedDeblur / 100 * 1.6).toFixed(2)}:5:5:0`);
+    const amt = (signedDeblur / 100 * 1.2).toFixed(3);
+    filters.push(`unsharp=lx=3:ly=3:la=${amt}:cx=3:cy=3:ca=0.0`);
   }
-  filters.push(`eq=brightness=${Number(brightness).toFixed(3)}:contrast=${Number(contrast).toFixed(2)}:saturation=${Number(saturation).toFixed(2)}:gamma=${Number(gamma).toFixed(2)}`);
-  if (grain > 0) filters.push(`noise=alls=${Math.round(grain * 0.55)}:allf=t+u`);
-  filters.push(`scale=iw*${Math.max(1, Math.min(4, Number(scale) || 1))}:ih*${Math.max(1, Math.min(4, Number(scale) || 1))}:flags=lanczos`);
+
+  if (deband > 0) {
+    const threshold = (0.004 + (Number(deband) / 100) * 0.04).toFixed(4);
+    filters.push(`deband=1thr=${threshold}:2thr=${threshold}:3thr=${threshold}:4thr=${threshold}:range=16:blur=1`);
+  }
+  if (grain > 0) filters.push(`noise=alls=${Math.round(Number(grain) * 0.6)}:allf=t+u`);
   if (["30", "60"].includes(String(fps))) filters.push(`fps=${Number(fps)}`);
+
   const crf = Math.max(12, Math.min(30, Number(quality) || 18));
-  const args = ["-y","-i",input,"-vf",filters.join(","),"-c:v","libx264","-preset","medium","-crf",String(crf),"-c:a","copy","-movflags","+faststart",output];
+  const vf = filters.join(",");
+  const args = ["-y","-i",input,"-vf",vf,"-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","medium","-crf",String(crf),"-c:a","copy","-movflags","+faststart",output];
   isProcessing = true;
   return new Promise(resolve => {
     const p = spawn(ffmpeg, args);
@@ -228,14 +248,28 @@ ipcMain.handle("app:enhance", async (event, opts) => {
     p.stderr.on("data", d => {
       stderr += d.toString();
       const m = stderr.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g);
-      if (m?.length) event.sender.send("app:progress", { message: m[m.length - 1] });
+      if (m?.length) event.sender.send("app:progress", { message: "Processing " + m[m.length - 1] });
     });
     p.on("close", code => {
       isProcessing = false;
       installUpdateWhenIdle();
-      resolve(code === 0 ? { ok: true, output } : { error: stderr.slice(-1600) || "FFmpeg enhancement failed." });
+      if (code === 0) resolve({ ok: true, output });
+      else {
+        // Fallback: if some filter unavailable in ffmpeg build, retry with safe filter set.
+        const safe = ["scale=iw*"+outScale+":ih*"+outScale+":flags=lanczos","hqdn3d=1.5:1.0:4:3","unsharp=lx=5:ly=5:la=0.8:cx=3:cy=3:ca=0.2","eq=contrast=1.03:saturation=1.02"].join(",");
+        const args2 = ["-y","-i",input,"-vf",safe,"-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","medium","-crf",String(crf),"-c:a","copy","-movflags","+faststart",output];
+        const p2 = spawn(ffmpeg, args2);
+        let err2 = "";
+        p2.stderr.on("data", d=>{ err2 += d.toString(); const m = err2.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g); if(m?.length) event.sender.send("app:progress",{message:"Processing "+m[m.length-1]}); });
+        p2.on("close", code2 => {
+          isProcessing = false;
+          installUpdateWhenIdle();
+          resolve(code2 === 0 ? { ok:true, output, note:"fallback-filters" } : { error: (err2 || stderr).slice(-1600) || "FFmpeg enhancement failed." });
+        });
+        p2.on("error", () => { isProcessing=false; resolve({ error: "FFmpeg was not found. Install FFmpeg or use the packaged app build." }); });
+      }
     });
-    p.on("error", () => { isProcessing = false; installUpdateWhenIdle(); resolve({ error: "FFmpeg was not found. Install FFmpeg and add ffmpeg to PATH." }); });
+    p.on("error", () => { isProcessing=false; resolve({ error: "FFmpeg was not found. Install FFmpeg or use the packaged app build." }); });
   });
 });
 

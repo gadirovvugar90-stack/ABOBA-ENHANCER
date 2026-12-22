@@ -7,7 +7,7 @@ import {
   Square, WandSparkles, X, Zap, RefreshCw, Trash2, DownloadCloud, CheckCircle2
 } from "lucide-react";
 
-const APP_VERSION = "0.4.5";
+const APP_VERSION = "0.4.6";
 const nav = [
   { title:"WORKSPACE", items:[["Home",Home],["Video Enhancer",WandSparkles],["Frame Interpolation",AudioWaveform],["Video Restoration",Aperture],["Batch Processing",Layers3]] },
   { title:"AI LIBRARY", items:[["AI Models",Boxes],["Model Manager",Download],["Presets",SlidersHorizontal]] },
