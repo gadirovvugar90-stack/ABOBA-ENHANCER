@@ -18,3 +18,12 @@
 
 /* Screenshot-matched six-control enhancement panel */
 .reference-controls{margin:8px 0 15px;padding:12px 12px 3px;border:1px solid #302c3a;border-radius:8px;background:#14131a}.reference-controls-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;color:#ddd6ed;font-size:10px}.reference-controls-head span{font:7px 'DM Mono';letter-spacing:.7px;color:#9b88c9}.reference-controls .control-block{margin:15px 0}.reference-controls .control-title{font-size:10px}.reference-controls input[type=range]{accent-color:#b9a2ff}
+
+/* Topaz-style enhancement additions */
+.split-overlay{position:absolute;inset:0;pointer-events:none}
+.split-line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#c9a7ff;box-shadow:0 0 12px #b07cff}
+.split-label{position:absolute;top:10px;padding:4px 8px;font:8px 'DM Mono';letter-spacing:1px;border-radius:4px;background:#111119cc;border:1px solid #ffffff20}
+.split-label.left{left:10px}.split-label.right{right:10px;color:#d8caff;border-color:#8a63d8}
+.value-chip{font:9px 'DM Mono';color:#d8caff;background:#251b38;border:1px solid #5a4290;border-radius:10px;padding:3px 8px}
+.preset-block{margin:12px 0}
+.topaz-panel .model-note{margin-top:8px}
