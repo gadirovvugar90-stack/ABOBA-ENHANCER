@@ -9,7 +9,7 @@ import {
 
 const APP_VERSION = "0.4.6";
 const nav = [
-  { title:"WORKSPACE", items:[["Home",Home],["Video Enhancer",WandSparkles],["Frame Interpolation",AudioWaveform],["Video Restoration",Aperture],["Batch Processing",Layers3]] },
+  { title:"WORKSPACE", items:[["Home",Home],["Video Enhancer",WandSparkles],["Preview",MonitorPlay],["Vmake Enhancer",Rocket],["Frame Interpolation",AudioWaveform],["Video Restoration",Aperture],["Batch Processing",Layers3]] },
   { title:"AI LIBRARY", items:[["AI Models",Boxes],["Model Manager",Download],["Presets",SlidersHorizontal]] },
   { title:"MANAGEMENT", items:[["Processing Queue",Activity],["Export History",History],["Settings",Settings]] }
 ];
