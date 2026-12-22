@@ -1,0 +1,7 @@
+ABOBA ENHANCER 0.3.8 - Desktop shortcut
+
+Run INSTALL-ABOBA-ONE-CLICK.vbs or INSTALL-ABOBA-ONE-CLICK.bat once to install the latest published Windows release. The installer creates:
+- Desktop: ABOBA ENHANCER.lnk
+- Start Menu: ABOBA ENHANCER > ABOBA ENHANCER
+
+After installation, double-click the ABOBA ENHANCER desktop icon to open the app. The installer also launches the app after setup.

@@ -8,3 +8,13 @@
 
 .update-card{margin-top:24px;padding:22px;border:1px solid rgba(173,130,255,.2);border-radius:16px;background:linear-gradient(135deg,rgba(115,69,190,.10),rgba(17,17,25,.75));max-width:760px}.update-card-head{display:flex;align-items:center;justify-content:space-between;color:#b997ff}.update-card h3{margin:8px 0 0;color:#f4f0ff;font-size:19px}.update-message{color:#b7b1c6;font-size:13px;margin:12px 0 18px}.update-url-input{width:100%;margin:8px 0 6px;padding:12px 14px;border:1px solid #343044;border-radius:9px;background:#101018;color:#f4f0ff;outline:none}.update-url-input:focus{border-color:#a47aff}.update-actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}.update-full{margin-top:12px;width:100%;justify-content:center}.settings-content .hint{display:block;color:#888298;font-size:11px;line-height:1.5}
 .delete-zone{margin-top:22px;padding:16px;border:1px solid #5a2b34;border-radius:10px;background:rgba(140,35,50,.10);display:flex;align-items:center;justify-content:space-between;gap:14px}.delete-zone b{display:block;font-size:11px;color:#ffd9de}.delete-zone small{display:block;font-size:10px;color:#c2a6ab;margin-top:5px}.danger-btn{border:1px solid #b04a57;background:#3a151c;color:#ffe5e8;border-radius:7px;padding:10px 14px;font-size:10px;font-weight:700;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}.danger-btn:hover{background:#511c26}.update-card .setting-row{border-top:1px solid #383148}.update-card .primary-btn{padding:7px 12px}
+
+/* Quick enhancement presets and keyboard shortcut legend */
+.preset-block { margin: 0 0 18px; padding: 12px; border: 1px solid rgba(133,151,190,.18); border-radius: 12px; background: rgba(91,112,155,.07); }
+.preset-block .scale-options { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; margin: 9px 0 7px; }
+.preset-block .scale-options button { min-width: 0; padding: 8px 4px; font-size: 11px; }
+.shortcut-hint { margin-top: 10px; color: #8490a6; font-size: 10px; line-height: 1.8; }
+.shortcut-hint kbd { display: inline-block; padding: 1px 5px; margin: 0 1px; border: 1px solid rgba(150,165,195,.25); border-radius: 4px; color: #c8d2e5; background: rgba(120,140,180,.1); font: inherit; }
+
+/* Screenshot-matched six-control enhancement panel */
+.reference-controls{margin:8px 0 15px;padding:12px 12px 3px;border:1px solid #302c3a;border-radius:8px;background:#14131a}.reference-controls-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;color:#ddd6ed;font-size:10px}.reference-controls-head span{font:7px 'DM Mono';letter-spacing:.7px;color:#9b88c9}.reference-controls .control-block{margin:15px 0}.reference-controls .control-title{font-size:10px}.reference-controls input[type=range]{accent-color:#b9a2ff}

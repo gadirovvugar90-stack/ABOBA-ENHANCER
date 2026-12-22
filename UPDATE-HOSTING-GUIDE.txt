@@ -1,0 +1,34 @@
+ABOBA ENHANCER — AUTOMATIC UPDATE PUBLISHING (v0.3.4)
+
+The installed Windows app checks the GitHub Releases update feed on startup and
+every 30 minutes. It downloads updates and installs them automatically when
+video processing is idle. Users do not download project ZIP files for updates.
+
+REPOSITORY CONFIGURED IN THIS PROJECT
+https://github.com/gadirovvugar90-stack/ABOBA-ENHANCER
+
+ONE-TIME SETUP
+1. Put this project in the repository above (or change DEFAULT_FEED in
+   electron/main.cjs and build.publish.url in package.json to your repository).
+2. In GitHub: Settings → Actions → General → Workflow permissions → Read and
+   write permissions.
+3. Commit and push this project to the default branch.
+4. Push tag v0.3.4. Example: git tag v0.3.4; git push origin v0.3.4
+5. The GitHub Actions workflow builds the Windows installer and publishes the
+   installer, latest.yml and blockmap files to a GitHub Release.
+6. Install the generated ABOBA-ENHANCER-Setup-0.3.4.exe once.
+
+PUBLISH EVERY FUTURE UPDATE
+1. Change the version in package.json (for example 0.3.5).
+2. Commit and push the changes.
+3. Push the matching tag: git tag v0.3.5; git push origin v0.3.5
+4. GitHub Actions builds and publishes the update. All users running an
+   installed build with this updater and the matching feed receive it.
+
+IMPORTANT
+• The tag must exactly match package.json version; the workflow checks this.
+• Keep latest.yml, the installer and blockmap assets in the latest GitHub Release.
+• GitHub Actions must be allowed to write repository contents/releases.
+• Users on an older build without the updater need to install v0.3.4 once.
+• Updates are for the installed Windows app, not the source ZIP.
+• This updater does not turn FFmpeg filters into neural AI processing.

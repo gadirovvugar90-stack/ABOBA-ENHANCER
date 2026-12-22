@@ -18,6 +18,17 @@ let updateFeedUrl = DEFAULT_FEED;
 let autoUpdateEnabled = true;
 let updateStatus = { state: "not-configured", message: "Add an update feed URL to enable automatic updates." };
 let autoCheckTimer = null;
+let updateReadyToInstall = false;
+let updaterListenersRegistered = false;
+
+function installUpdateWhenIdle() {
+  if (updateReadyToInstall && autoUpdateEnabled && !isProcessing) {
+    updateReadyToInstall = false;
+    updateStatus = { ...updateStatus, state: "downloaded", message: "Update ready — restarting to install…" };
+    sendUpdateStatus();
+    setTimeout(() => autoUpdater.quitAndInstall(false, true), 1200);
+  }
+}
 
 const updateConfigPath = () => path.join(app.getPath("userData"), "update-config.json");
 function readUpdateConfig() {
@@ -59,6 +70,8 @@ function configureUpdater() {
     autoUpdater.setFeedURL({ provider: "generic", url: updateFeedUrl.replace(/\/?$/, "/") });
     autoUpdater.autoDownload = autoUpdateEnabled;
     autoUpdater.autoInstallOnAppQuit = autoUpdateEnabled;
+    if (!updaterListenersRegistered) {
+    updaterListenersRegistered = true;
     autoUpdater.on("checking-for-update", () => {
       updateStatus = { ...updateStatus, state: "checking", message: "Checking for updates…" };
       sendUpdateStatus();
@@ -85,19 +98,17 @@ function configureUpdater() {
     autoUpdater.on("update-downloaded", info => {
       updateStatus = { ...updateStatus, state: "downloaded", message: `Version ${info.version} downloaded.`, version: info.version };
       sendUpdateStatus();
-      if (autoUpdateEnabled && !isProcessing) {
-        updateStatus = { ...updateStatus, state: "downloaded", message: `Version ${info.version} is ready — restarting to install…` };
-        sendUpdateStatus();
-        setTimeout(() => autoUpdater.quitAndInstall(false, true), 3000);
-      }
+      updateReadyToInstall = true;
+      installUpdateWhenIdle();
     });
     autoUpdater.on("error", err => {
       updateStatus = { ...updateStatus, state: "error", message: err.message || "Update check failed." };
       sendUpdateStatus();
     });
+    }
+    if (autoCheckTimer) { clearInterval(autoCheckTimer); autoCheckTimer = null; }
     if (autoUpdateEnabled) {
       setTimeout(() => { autoUpdater.checkForUpdates().catch(() => {}); }, 3000);
-      if (autoCheckTimer) clearInterval(autoCheckTimer);
       autoCheckTimer = setInterval(() => { autoUpdater.checkForUpdates().catch(() => {}); }, 30 * 60 * 1000);
     }
   } catch (e) {
@@ -148,27 +159,51 @@ ipcMain.handle("app:probe", async (_, file) => {
 ipcMain.handle("app:enhance", async (event, opts) => {
   const ffmpeg = process.env.FFMPEG_PATH || bundledFfmpeg || "ffmpeg";
   const {
-    input, output, scale = 2, denoise = 0, sharpen = 0, brightness = 0,
+    input, output, scale = 2, denoise = 0, sharpen = 0, deblur = 0, brightness = 0,
     contrast = 1, saturation = 1, deblock = 0, deband = 0, detail = sharpen,
-    gamma = 1, grain = 0, chroma = 0, quality = 18, fps = "source"
+    gamma = 1, grain = 0, chroma = 0, quality = 18, fps = "source",
+    fixCompression = deblock, improveDetail = detail, reduceNoise = denoise,
+    dehalo = 0, antiAliasDeblur = deblur
   } = opts;
   const filters = [];
-  // FFmpeg filters below are real, local image-processing operations (not neural AI inference).
-  if (deblock > 0) {
-    const strength = (deblock / 100);
-    filters.push(`deblock=filter=strong:block=8:alpha=${(0.01 + strength * 0.08).toFixed(3)}:beta=${(0.01 + strength * 0.06).toFixed(3)}`);
+  // These are real local FFmpeg filters. They are classical image processing, not neural AI inference.
+  const compressionStrength = Math.max(0, Math.min(100, Number(fixCompression) || 0));
+  if (compressionStrength > 0) {
+    const strength = compressionStrength / 100;
+    filters.push(`deblock=filter=strong:block=8:alpha=${(0.015 + strength * 0.075).toFixed(3)}:beta=${(0.015 + strength * 0.055).toFixed(3)}`);
   }
-  if (denoise > 0 || chroma > 0) {
-    const luma = (denoise / 20).toFixed(2);
-    const chromaStrength = (chroma / 20).toFixed(2);
-    filters.push(`hqdn3d=${luma}:${chromaStrength}:${(denoise / 10).toFixed(2)}:${(chroma / 10).toFixed(2)}`);
+  const noiseStrength = Math.max(0, Math.min(100, Number(reduceNoise) || 0));
+  if (noiseStrength > 0 || chroma > 0) {
+    const luma = (noiseStrength / 28).toFixed(2);
+    const chromaStrength = (Math.max(0, Number(chroma) || 0) / 20).toFixed(2);
+    filters.push(`hqdn3d=${luma}:${chromaStrength}:${(noiseStrength / 14).toFixed(2)}:${(Math.max(0, Number(chroma) || 0) / 10).toFixed(2)}`);
+  }
+  // FFmpeg has no built-in dedicated dehalo filter. Smartblur is used conservatively
+  // as an edge-aware halo softener; it is not represented as neural dehalo inference.
+  const haloStrength = Math.max(0, Math.min(100, Number(dehalo) || 0));
+  if (haloStrength > 0) {
+    const radius = (0.25 + haloStrength / 65).toFixed(2);
+    const strength = (haloStrength / 150).toFixed(2);
+    filters.push(`smartblur=lr=${radius}:ls=${strength}:lt=8:cr=-0.9:cs=-2`);
   }
   if (deband > 0) {
     const threshold = (0.002 + (deband / 100) * 0.045).toFixed(3);
     filters.push(`deband=1thr=${threshold}:2thr=${threshold}:3thr=${threshold}:range=16:blur=1`);
   }
-  const sharpenAmount = Math.max(Number(sharpen) || 0, Number(detail) || 0);
-  if (sharpenAmount > 0) filters.push(`unsharp=5:5:${(sharpenAmount / 30).toFixed(2)}:5:5:0`);
+  const detailAmount = Math.max(0, Math.min(100, Number(improveDetail) || 0));
+  const sharpenAmount = Math.max(0, Math.min(100, Number(sharpen) || 0));
+  if (detailAmount > 0 || sharpenAmount > 0) {
+    const amount = Math.min(2.5, detailAmount / 100 * 0.9 + sharpenAmount / 100 * 1.1);
+    filters.push(`unsharp=5:5:${amount.toFixed(2)}:5:5:0`);
+  }
+  const signedDeblur = Math.max(-100, Math.min(100, Number(antiAliasDeblur) || 0));
+  if (signedDeblur < 0) {
+    const radius = (0.35 + Math.abs(signedDeblur) / 100 * 1.1).toFixed(2);
+    const strength = (Math.abs(signedDeblur) / 100 * 0.45).toFixed(2);
+    filters.push(`smartblur=lr=${radius}:ls=${strength}:lt=10:cr=-0.9:cs=-2`);
+  } else if (signedDeblur > 0) {
+    filters.push(`unsharp=5:5:${(signedDeblur / 100 * 1.6).toFixed(2)}:5:5:0`);
+  }
   filters.push(`eq=brightness=${Number(brightness).toFixed(3)}:contrast=${Number(contrast).toFixed(2)}:saturation=${Number(saturation).toFixed(2)}:gamma=${Number(gamma).toFixed(2)}`);
   if (grain > 0) filters.push(`noise=alls=${Math.round(grain * 0.55)}:allf=t+u`);
   filters.push(`scale=iw*${Math.max(1, Math.min(4, Number(scale) || 1))}:ih*${Math.max(1, Math.min(4, Number(scale) || 1))}:flags=lanczos`);
@@ -186,9 +221,10 @@ ipcMain.handle("app:enhance", async (event, opts) => {
     });
     p.on("close", code => {
       isProcessing = false;
+      installUpdateWhenIdle();
       resolve(code === 0 ? { ok: true, output } : { error: stderr.slice(-1600) || "FFmpeg enhancement failed." });
     });
-    p.on("error", () => { isProcessing = false; resolve({ error: "FFmpeg was not found. Install FFmpeg and add ffmpeg to PATH." }); });
+    p.on("error", () => { isProcessing = false; installUpdateWhenIdle(); resolve({ error: "FFmpeg was not found. Install FFmpeg and add ffmpeg to PATH." }); });
   });
 });
 
