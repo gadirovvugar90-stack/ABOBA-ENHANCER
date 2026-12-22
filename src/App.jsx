@@ -75,6 +75,9 @@ export default function App(){
   const [compare,setCompare] = useState("split");
   const [enhTab,setEnhTab] = useState("enhance");
   const [previewUrl,setPreviewUrl] = useState("");
+  const [previewBusy,setPreviewBusy] = useState(false);
+  const [previewMsg,setPreviewMsg] = useState("");
+  const [previewMode,setPreviewMode] = useState("source");
   const [queue,setQueue] = useState([]);
   const videoRef = useRef(null);
   const [duration,setDuration] = useState(0);
